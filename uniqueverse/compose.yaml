@@ -15,5 +15,32 @@ services:
     volumes:
       - uniqueverse-postgres-data:/var/lib/postgresql/data
 
+  uniqueverse:
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+    container_name: uniqueverse-app
+    restart: unless-stopped
+
+    depends_on:
+      - postgres
+
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/uniqueVerse
+      DB_USERNAME: postgres
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+
+      JWT_SECRET: ${JWT_SECRET}
+
+      ADMIN_USERNAME: ${ADMIN_USERNAME}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+
+      NASA_API_KEY: ${NASA_API_KEY}
+
+    ports:
+      - "8080:8080"
+
 volumes:
   uniqueverse-postgres-data:
