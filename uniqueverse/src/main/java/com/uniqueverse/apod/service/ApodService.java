@@ -1,25 +1,127 @@
+
 package com.uniqueverse.apod.service;
 
 import com.uniqueverse.apod.client.NasaApodClient;
 import com.uniqueverse.apod.dto.ApodResponse;
+import com.uniqueverse.apod.entity.ApodEntry;
+import com.uniqueverse.apod.repository.ApodRepository;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDate;
 
 @Service
 public class ApodService {
 
     private final NasaApodClient nasaApodClient;
-    private final String apiKey;
+    private final ApodRepository apodRepository;
 
     public ApodService(
             NasaApodClient nasaApodClient,
-            @Value("${nasa.api-key}") String apiKey) {
+            ApodRepository apodRepository) {
 
         this.nasaApodClient = nasaApodClient;
-        this.apiKey = apiKey;
+        this.apodRepository = apodRepository;
     }
 
-    public ApodResponse getTodayApod() {
-        return nasaApodClient.getTodayApod(apiKey);
+    public ApodResponse getApod(LocalDate date) {
+
+        // 1. Check database first
+        return apodRepository.findById(date)
+                .map(this::toResponse)
+                .orElseGet(() -> fetchFromNasa(date));
+    }
+
+    private ApodResponse fetchFromNasa(LocalDate date) {
+
+        try {
+            // 2. Fetch from NASA if not cached
+            ApodResponse response =
+                    nasaApodClient.getApod(date);
+
+            // 3. Save NASA response
+            ApodEntry entry = toEntity(response);
+            apodRepository.save(entry);
+
+            return response;
+
+        } catch (RestClientException ex) {
+
+            System.out.println("========== NASA APOD ERROR ==========");
+            ex.printStackTrace();
+            System.out.println("======================================");
+
+            // 4. Fallback to most recent cached entry
+            return apodRepository.findTopByOrderByDateDesc()
+                    .map(this::toResponse)
+                    .orElseThrow(() ->
+                            new ResponseStatusException(
+                                    HttpStatus.SERVICE_UNAVAILABLE,
+                                    "NASA APOD service is currently unavailable."
+                            )
+                    );
+        }
+    }
+
+    private ApodEntry toEntity(ApodResponse response) {
+
+        ApodEntry entry = new ApodEntry();
+
+        entry.setDate(LocalDate.parse(response.getDate()));
+        entry.setTitle(response.getTitle());
+        entry.setExplanation(response.getExplanation());
+        entry.setMediaType(response.getMediaType());
+        entry.setUrl(response.getUrl());
+        entry.setHdurl(response.getHdurl());
+        entry.setCopyright(response.getCopyright());
+
+        return entry;
+    }
+
+    private ApodResponse toResponse(ApodEntry entry) {
+
+        ApodResponse response = new ApodResponse();
+
+        response.setDate(entry.getDate().toString());
+        response.setTitle(entry.getTitle());
+        response.setExplanation(entry.getExplanation());
+        response.setMediaType(entry.getMediaType());
+        response.setUrl(entry.getUrl());
+        response.setHdurl(entry.getHdurl());
+        response.setCopyright(entry.getCopyright());
+
+        return response;
+    }
+
+    public ApodResponse getLatestApod() {
+
+        try {
+            // Ask NASA for the latest published APOD
+            ApodResponse response = nasaApodClient.getLatestApod();
+
+            LocalDate publishedDate =
+                    LocalDate.parse(response.getDate());
+
+            // Reuse cached entry if already stored
+            return apodRepository.findById(publishedDate)
+                    .map(this::toResponse)
+                    .orElseGet(() ->
+                            toResponse(apodRepository.save(toEntity(response)))
+                    );
+
+        } catch (RestClientException ex) {
+
+            return apodRepository.findTopByOrderByDateDesc()
+                    .map(this::toResponse)
+                    .orElseThrow(() ->
+                            new ResponseStatusException(
+                                    HttpStatus.SERVICE_UNAVAILABLE,
+                                    "NASA APOD service is unavailable and no cached entry exists."
+                            )
+                    );
+        }
     }
 }

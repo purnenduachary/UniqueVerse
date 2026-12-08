@@ -48,7 +48,8 @@ public class SecurityConfig {
                         ).permitAll()
 
                         // Public APOD endpoint
-                        .requestMatchers("/api/v1/apod")
+                        .requestMatchers("/api/v1/apod",
+                                "/api/v1/apod/**")
                         .permitAll()
 
                         // Authenticated user
