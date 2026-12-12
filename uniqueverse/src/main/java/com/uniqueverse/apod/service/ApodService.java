@@ -5,7 +5,6 @@ import com.uniqueverse.apod.client.NasaApodClient;
 import com.uniqueverse.apod.dto.ApodResponse;
 import com.uniqueverse.apod.entity.ApodEntry;
 import com.uniqueverse.apod.repository.ApodRepository;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClientException;
@@ -29,20 +28,41 @@ public class ApodService {
 
     public ApodResponse getApod(LocalDate date) {
 
-        // 1. Check database first
         return apodRepository.findById(date)
                 .map(this::toResponse)
                 .orElseGet(() -> fetchFromNasa(date));
     }
 
+    // Returns the persisted APOD entity for favorite operations
+    public ApodEntry getApodEntry(LocalDate date) {
+
+        return apodRepository.findById(date)
+                .orElseGet(() -> fetchEntryFromNasa(date));
+    }
+
+    private ApodEntry fetchEntryFromNasa(LocalDate date) {
+
+        try {
+            ApodResponse response = nasaApodClient.getApod(date);
+
+            ApodEntry entry = toEntity(response);
+
+            return apodRepository.save(entry);
+
+        } catch (RestClientException ex) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "NASA APOD service is currently unavailable."
+            );
+        }
+    }
+
     private ApodResponse fetchFromNasa(LocalDate date) {
 
         try {
-            // 2. Fetch from NASA if not cached
-            ApodResponse response =
-                    nasaApodClient.getApod(date);
+            ApodResponse response = nasaApodClient.getApod(date);
 
-            // 3. Save NASA response
             ApodEntry entry = toEntity(response);
             apodRepository.save(entry);
 
@@ -50,11 +70,6 @@ public class ApodService {
 
         } catch (RestClientException ex) {
 
-            System.out.println("========== NASA APOD ERROR ==========");
-            ex.printStackTrace();
-            System.out.println("======================================");
-
-            // 4. Fallback to most recent cached entry
             return apodRepository.findTopByOrderByDateDesc()
                     .map(this::toResponse)
                     .orElseThrow(() ->
@@ -99,13 +114,11 @@ public class ApodService {
     public ApodResponse getLatestApod() {
 
         try {
-            // Ask NASA for the latest published APOD
             ApodResponse response = nasaApodClient.getLatestApod();
 
             LocalDate publishedDate =
                     LocalDate.parse(response.getDate());
 
-            // Reuse cached entry if already stored
             return apodRepository.findById(publishedDate)
                     .map(this::toResponse)
                     .orElseGet(() ->
