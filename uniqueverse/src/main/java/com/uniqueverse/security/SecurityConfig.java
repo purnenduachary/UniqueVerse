@@ -78,11 +78,14 @@ public class SecurityConfig {
                                 "/api/v1/planets/**"
                         ).hasRole("ADMIN")
 
-                        // Authenticated users
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/moon/**"
+                        ).permitAll()
+
                         .requestMatchers("/api/v1/favorites/**")
                         .authenticated()
 
-                        // Everything else is blocked
                         .anyRequest().denyAll()
                 )
 
